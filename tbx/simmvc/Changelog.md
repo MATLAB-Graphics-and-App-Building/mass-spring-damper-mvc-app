@@ -1,5 +1,9 @@
 # Release notes
 
+## Version 1.0.4
+
+* Implemented minor feedback from reviewers
+
 ## Version 1.0.3
 
 * Added support for `code font` in release notes

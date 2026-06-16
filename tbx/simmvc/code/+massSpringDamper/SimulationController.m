@@ -227,12 +227,8 @@ classdef SimulationController < massSpringDamper.MassSpringDamperComponent
             %ONSIMULATIONSTATUSCHANGED Respond to changes in the
             %simulation's status.
 
-            switch obj.Model.Simulation.Status
-                case "inactive"
-                    obj.Spinners(4).Enable = "on";
-                otherwise
-                    obj.Spinners(4).Enable = "off";
-            end
+            obj.Spinners(4).Enable = ...
+                obj.Model.Simulation.Status == "inactive";
 
         end % onSimulationStatusChanged        
 
