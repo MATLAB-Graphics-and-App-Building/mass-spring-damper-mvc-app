@@ -1,4 +1,4 @@
 % Mass Spring Damper MVC App
-% Version 1.0.4 (R2026a) 16-Jun-2026
+% Version 1.0.5 (R2026b) 16-Dec-2026
 
 % Copyright 2025-2026 The MathWorks, Inc.

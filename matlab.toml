@@ -1,0 +1,48 @@
+name = "Mass Spring Damper MVC App"
+
+[folders]
+path = [
+    "tbx",
+    "tbx/simmvc",
+    "tbx/simmvc/apps",
+    "tbx/simmvc/article",
+    "tbx/simmvc/code",
+    "tbx/simmvc/models",
+    "tests",
+]
+test = [
+    "tests",
+]
+
+[project.labels.Classification]
+Test = [
+    "tests/*.m",
+]
+
+[[package]]
+name = "Mass_Spring_Damper_MVC_App"
+version = "1.0.5"
+id = "ab12c7e0-0332-4ca0-b802-8064c282a300"
+display-name = "Mass Spring Damper MVC App"
+description = "This toolbox contains the MATLAB code for the article 'Developing a Mass Spring Damper App using MVC Architecture and Simulink'."
+summary = "Modular MATLAB app for simulating a Simulink model"
+preview-image-file = "./readme/App.png"
+output-file-name = "Mass_Spring_Damper_MVC_App.mltbx"
+output-folder = "./releases"
+use-license-bsd = true
+release-compatibility = ">=26.2.*"
+supported-platforms = [
+    "windows",
+    "linux",
+    "macos",
+    "matlabonline",
+]
+product-dependencies = [
+    "MATLAB",
+    "Simulink",
+]
+package-root = "./tbx"
+provider.name = "Ken Deeley, Maria Bedran"
+provider.email = "kdeeley@mathworks.com; mbedran@mathworks.com"
+provider.organization = "MathWorks"
+provider.url = "https://github.com/MATLAB-Graphics-and-App-Building/mass-spring-damper-mvc-app"

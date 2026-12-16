@@ -22,6 +22,8 @@ plan("clean") = matlab.buildtool.tasks.CleanTask();
 plan("check:code") = matlab.buildtool.tasks.CodeIssuesTask( prj, ...
     "IncludeSubfolders", true, ...
     "Configuration", "factory", ...    
+    "Description", ...
+    "Assert that there are no code issues in the project.", ...
     "ErrorThreshold", 0, ...
     "WarningThreshold", 0, ...
     "InfoThreshold", 0 );
@@ -29,18 +31,30 @@ plan("check:project") = matlab.buildtool.Task( ...
     "Description", "Run MATLAB project checks", ...
     "Actions", @checkProject, ...
     "Inputs", prj );
+plan("check:version") = matlab.buildtool.Task( ...
+    "Description", "Check Contents.m and matlab.toml versions match", ...
+    "Actions", @checkVersion );
 
 % Add a test task.
 plan("test") = matlab.buildtool.tasks.TestTask( tests, ...
     "Strict", true, ...
     "Description", "Assert that all project tests pass.", ...
     "SourceFiles", code, ...
+    "SupportingFiles", fullfile( code, "models" ), ...
+    "RunOnlyImpactedTests", true, ...
+    "TestResults", ".buildtool/test-results.xml", ...
+    "CodeCoverageResults", ".buildtool/coverage.xml", ...
     "Dependencies", "check" );
 
 % Add the toolbox packaging task.
-plan("package").Inputs = tbx;
-plan("package").Outputs = "releases/*.mltbx";
-plan("package").Dependencies = "test";
+plan("package") = matlab.buildtool.tasks.PackageTask( ...
+    "Mass_Spring_Damper_MVC_App", ...
+    "Dependencies", "test" );
+plan("package").Actions(end+1) = @versionPackage;
+
+% Recheck the release tag on every package build.
+plan("package").DisableIncremental = true;
+plan("package").DisableOutputCache = true;
 
 % The compile task depends on the tests passing.
 plan("compile").Dependencies = "test";
@@ -73,57 +87,46 @@ end % if
 
 end % checkProject
 
-function packageTask( context )
-% Package the toolbox.
+function [versionName, versionString] = toolboxVersion()
+%TOOLBOXVERSION Read the toolbox name and version from Contents.m.
 
-% Import and update the toolbox metadata.
-projectRoot = context.Plan.RootFolder;
-toolboxJSON = fullfile( projectRoot, tbxname() + ".json" );
-meta = jsondecode( fileread( toolboxJSON ) );
-meta.ToolboxFolder = fullfile( projectRoot, meta.ToolboxFolder );
-meta.ToolboxMatlabPath = fullfile( projectRoot, meta.ToolboxMatlabPath );
+v = ver( tbxname() );
+versionName = v(1).Name;
+versionString = v(1).Version;
 
-% Synchronize the toolbox version with the version in Contents.m.
-versionString = feval( @( s ) s(1).Version, ver( tbxname() ) ); %#ok<FVAL>
-meta.ToolboxVersion = versionString;
+end % toolboxVersion
 
-% Specify the location of the output toolbox.
-mltbx = fullfile( projectRoot, "releases", ...
-    meta.ToolboxName + " " + versionString + ".mltbx" );
-meta.OutputFile = mltbx;
+function checkVersion( ~ )
+%CHECKVERSION Ensure Contents.m and matlab.toml versions match.
 
-if getenv( "GITHUB_ACTIONS" ) == "true"
-    % Check version and tag compatibility for release.
+[versionName, versionString] = toolboxVersion();
+toml = readlines( "matlab.toml" );
+versionLine = toml(startsWith( toml, "version = " ));
+tomlVersion = strip( extractAfter( versionLine, "version = " ), ...
+    "both", """" );
+assert( isscalar( tomlVersion ) && versionString == tomlVersion, ...
+    "buildfile:checkVersion:VersionPackageMismatch", ...
+    "%s version %s (from Contents.m) does not " + ...
+    "match the package version in matlab.toml.", ...
+    versionName, versionString )
+
+end % checkVersion
+
+function versionPackage( ~ )
+%VERSIONPACKAGE Ensure the package version matches the release tag.
+
+if strcmp( getenv( "GITHUB_ACTIONS" ), "true" )
+    [versionName, versionString] = toolboxVersion();
     ref = string( getenv( "GITHUB_REF" ) );
     gitTagNumber = extractAfter( ref, "refs/tags/v" );
     assert( versionString == gitTagNumber, ...
-        "buildfile:packageTask:VersionTagMismatch", ...
-        "Toolbox version %s (from Contents.m) does not " + ...
+        "buildfile:versionPackage:VersionTagMismatch", ...
+        "%s package version %s (from Contents.m) does not " + ...
         "match the current Git tag number (%s).", ...
-        versionString, gitTagNumber )
-    % Define stable name for GitHub.
-    stableName = replace( meta.ToolboxName, " ", "_" ) + ".mltbx";
-    meta.OutputFile = fullfile( projectRoot, "releases", stableName );
-else
-    % Include the version number in the toolbox file name.
-    meta.OutputFile = fullfile( projectRoot, ...
-        "releases", meta.ToolboxName + " " + versionString + ".mltbx" );
+        versionName, versionString, gitTagNumber )
 end % if
 
-% Define the toolbox packaging options.
-folder = meta.ToolboxFolder;
-id = meta.Identifier;
-meta = rmfield( meta, ["Identifier", "ToolboxFolder"] );
-opts = matlab.addons.toolbox.ToolboxOptions( folder, id, meta );
-
-% Package the toolbox and add the license.
-matlab.addons.toolbox.packageToolbox( opts )
-fprintf( 1, "[+] %s\n", opts.OutputFile );
-lic = fileread( "license.txt" );
-mlAddonSetLicense( char( opts.OutputFile ), ...
-    struct( "type", "BSD", "text", lic ) );
-
-end % packageTask
+end % versionPackage
 
 function compileTask( c )
 % Compile the web application.

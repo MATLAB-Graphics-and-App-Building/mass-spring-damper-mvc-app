@@ -10,86 +10,99 @@ on:
   workflow_dispatch:
 
 jobs:
-  
   run-tests:
     strategy:
       matrix:
-        platform: [windows-latest]
-        matlab-version: [R2026a]
-    runs-on: ${{ matrix.platform }}    
+        platform: [ubuntu-latest, windows-latest]
+        matlab-version: [R2026b, latest-including-prerelease]
+    runs-on: ${{ matrix.platform }}
     continue-on-error: false
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Start a display server for jobs running on Linux
         if: ${{ matrix.platform == 'ubuntu-latest' }}
         run: |
           sudo apt-get install -y xvfb
           Xvfb :99 &
-          echo "DISPLAY=:99" >> $GITHUB_ENV      
+          echo "DISPLAY=:99" >> $GITHUB_ENV
 
       - name: Set up MATLAB on the runner
         uses: matlab-actions/setup-matlab@v3
         with:
-          products: >            
-            MATLAB    
-            Simulink            
+          products: >
+            MATLAB
+            Simulink
           release: ${{ matrix.matlab-version }}
 
       - name: Run the toolbox tests
-        uses: matlab-actions/run-tests@v3
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            openProject( "matlab.toml" );
+            s = testsuite( "tests" );
+            assertSuccess( run( s ) );
 
   package-and-release-toolbox:
+    needs: run-tests
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    
+    permissions:
+      contents: write
     steps:
-    - name: Check out the repository
-      uses: actions/checkout@v6
+      - name: Check out the repository
+        uses: actions/checkout@v7
 
-    - name: Extract version from tag
-      shell: bash
-      run: |
-        TOOLBOX_VERSION="${GITHUB_REF_NAME#v}"
-        echo "TOOLBOX_VERSION=$TOOLBOX_VERSION" >> $GITHUB_ENV
+      - name: Extract version from tag
+        shell: bash
+        run: |
+          TOOLBOX_VERSION="${GITHUB_REF_NAME#v}"
+          echo "TOOLBOX_VERSION=$TOOLBOX_VERSION" >> $GITHUB_ENV
 
-    - name: Set up MATLAB on the runner
-      uses: matlab-actions/setup-matlab@v3
-      with:
-        products: >
-            MATLAB        
+      - name: Set up MATLAB on the runner
+        uses: matlab-actions/setup-matlab@v3
+        with:
+          release: R2026b
+          products: >
+            MATLAB
             Simulink
+            MATLAB_Test
 
-    - name: Package toolbox
-      uses: matlab-actions/run-command@v3
-      with:
-        command: |
+      - name: Package toolbox
+        id: package
+        uses: matlab-actions/run-command@v3
+        with:
+          command: |
+            openProject( "matlab.toml" );
             logLines = readlines( "tbx/simmvc/Changelog.md" );
-            startIdx = find( logLines == "## Version " + getenv( "TOOLBOX_VERSION" ) );            
-            allVersionLines = find( startsWith( logLines, "##" ) );
-            endIdx = allVersionLines(find( allVersionLines > startIdx, 1 )) - 1;
-            releaseNotes = join( logLines(startIdx:endIdx), newline() );
-            tempFile = "ReleaseNotes.txt";
-            writelines( releaseNotes, tempFile )
+            heading = "## Version " + getenv( "TOOLBOX_VERSION" );
+            startIdx = find( logLines == heading );
+            assert( isscalar( startIdx ), ...
+                "simmvc:release:MissingChangelogVersion", ...
+                "Expected one changelog section for %s.", heading )
+            versionLines = find( startsWith( logLines, "## Version " ) );
+            nextIdx = versionLines(find( versionLines > startIdx, 1 ));
+            endIdx = numel( logLines );
+            if ~isempty( nextIdx )
+                endIdx = nextIdx - 1;
+            end
+            releaseNotes = logLines(startIdx:endIdx);
             delimiter = "EOF_" + matlab.lang.internal.uuid();
-            systemCommand = sprintf( [ ...
-                'echo "RELEASE_NOTES<<%s" >> $GITHUB_ENV && ', ...
-                'cat "%s" >> $GITHUB_ENV && ', ...
-                'echo "%s" >> $GITHUB_ENV' ], ...
-                delimiter, tempFile, delimiter );
-            system( systemCommand );
-            delete( tempFile )
-            buildtool package -skip test -skip check            
+            writelines( ["release-notes<<" + delimiter; ...
+                releaseNotes; delimiter], getenv( "GITHUB_OUTPUT" ), ...
+                "WriteMode", "append" )
+            buildtool package
 
-    - name: Release toolbox
-      uses: softprops/action-gh-release@v3
-      with:
-        name: Mass Spring Damper MVC App ${{ env.TOOLBOX_VERSION }}
-        tag_name: v${{ env.TOOLBOX_VERSION }}
-        body: ${{ env.RELEASE_NOTES }}
-        draft: false
-        make_latest: true
-        files: releases/Mass_Spring_Damper_MVC_App.mltbx
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Release toolbox
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Mass Spring Damper MVC App ${{ env.TOOLBOX_VERSION }}
+          tag_name: v${{ env.TOOLBOX_VERSION }}
+          body: ${{ steps.package.outputs.release-notes }}
+          draft: false
+          make_latest: true
+          files: releases/Mass_Spring_Damper_MVC_App.mltbx
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
